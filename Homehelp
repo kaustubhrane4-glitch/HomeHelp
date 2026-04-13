@@ -1,0 +1,839 @@
+import { useState, useRef } from "react";
+
+// ── THEME ─────────────────────────────────────────────────────────────────────
+const G = "#16a34a";
+const G2 = "#059669";
+const GRAD = "linear-gradient(135deg,#16a34a,#059669)";
+const LIGHT = "#f0fdf4";
+const AMBER = "#f59e0b";
+const RED = "#ef4444";
+const BLUE = "#3b82f6";
+const BG = "#f8fafc";
+const CARD = "#ffffff";
+const TEXT = "#111827";
+const MUTED = "#6b7280";
+const BORDER = "#e5e7eb";
+
+const ALL_SERVICES = [
+  "Deep Cleaning","Laundry & Washing","Window Cleaning","Bathroom Sanitize",
+  "Kitchen Cleaning","Sofa & Carpet","Plumbing Fix","Electrical Work",
+  "Pest Control","AC Service","Ironing","Garden Care","Dishwashing","Meal Prep",
+  "Elder Care","Baby Sitting","Water Tank Clean","Geyser Repair","Painting",
+];
+
+const CITIES = ["Bangalore","Mumbai","Delhi NCR","Hyderabad","Pune","Chennai","Kolkata","Ahmedabad"];
+
+const PENDING_PROS = [
+  { id:"P001", name:"Anita Sharma",   phone:"9876543210", city:"Bangalore", services:["Deep Cleaning","Laundry & Washing"], exp:3, aadhaar:"XXXX-XXXX-4521", submitted:"Apr 10, 2026", docs:true  },
+  { id:"P002", name:"Ravi Kumar",     phone:"9123456789", city:"Mumbai",    services:["Plumbing Fix","Electrical Work"],   exp:5, aadhaar:"XXXX-XXXX-7832", submitted:"Apr 9, 2026",  docs:true  },
+  { id:"P003", name:"Meena Devi",     phone:"9988776655", city:"Hyderabad", services:["Meal Prep","Dishwashing"],          exp:2, aadhaar:"XXXX-XXXX-3310", submitted:"Apr 11, 2026", docs:false },
+];
+
+const SAMPLE_BOOKINGS = [
+  { id:"HH1023", customer:"Rahul S.",  service:"Deep Cleaning",   time:"Today 2:00 PM",    addr:"Koramangala, Bengaluru",   amount:528, status:"New"       },
+  { id:"HH1024", customer:"Priti M.",  service:"AC Service",      time:"Today 4:00 PM",    addr:"Indiranagar, Bengaluru",   amount:578, status:"Accepted"  },
+  { id:"HH1025", customer:"Amit K.",   service:"Laundry & Wash",  time:"Tomorrow 9:00 AM", addr:"HSR Layout, Bengaluru",    amount:328, status:"Completed" },
+  { id:"HH1026", customer:"Neha R.",   service:"Kitchen Cleaning", time:"Tomorrow 11:00 AM",addr:"Whitefield, Bengaluru",   amount:478, status:"New"       },
+];
+
+const EARNINGS = [
+  { week:"Mar 25–31", jobs:18, earned:7240, tips:480 },
+  { week:"Apr 1–7",   jobs:22, earned:8910, tips:620 },
+  { week:"Apr 8–14",  jobs:19, earned:7650, tips:510 },
+];
+
+// ── HELPERS ───────────────────────────────────────────────────────────────────
+const Btn = ({children, onClick, outline, sm, disabled, color, full=true}) => (
+  <button onClick={onClick} disabled={disabled} style={{
+    background: outline ? "transparent" : (color || GRAD),
+    color: outline ? (color || G) : "#fff",
+    border: outline ? `2px solid ${color || G}` : "none",
+    borderRadius: 12, padding: sm ? "8px 16px" : "13px 20px",
+    fontSize: sm ? 12 : 14, fontWeight: 700,
+    cursor: disabled ? "not-allowed" : "pointer",
+    width: full ? "100%" : "auto",
+    opacity: disabled ? 0.45 : 1,
+    fontFamily: "'DM Sans',sans-serif",
+    transition: "all .15s",
+  }}>{children}</button>
+);
+
+const Card = ({children, style={}, onClick}) => (
+  <div onClick={onClick} style={{background:CARD, borderRadius:18, boxShadow:"0 2px 16px rgba(0,0,0,0.06)", border:`1px solid ${BORDER}`, padding:20, cursor:onClick?"pointer":"default", ...style}}>{children}</div>
+);
+
+const Input = ({label, placeholder, type="text", value, onChange, required, hint}) => (
+  <div style={{marginBottom:14}}>
+    <label style={{display:"block", fontSize:12, fontWeight:700, color:MUTED, marginBottom:5, letterSpacing:0.3}}>{label.toUpperCase()}{required&&<span style={{color:RED}}> *</span>}</label>
+    <input type={type} value={value} onChange={e=>onChange(e.target.value)} placeholder={placeholder} style={{width:"100%", border:`1.5px solid ${BORDER}`, borderRadius:11, padding:"11px 14px", fontSize:14, fontFamily:"'DM Sans',sans-serif", outline:"none", color:TEXT, background:"#fafafa"}}/>
+    {hint&&<p style={{fontSize:11, color:MUTED, marginTop:4}}>{hint}</p>}
+  </div>
+);
+
+const Badge = ({label, color=G, bg=LIGHT}) => (
+  <span style={{background:bg, color, borderRadius:999, padding:"3px 10px", fontSize:11, fontWeight:700}}>{label}</span>
+);
+
+const statusStyle = s => ({
+  New:       { bg:"#EFF6FF", color:"#1d4ed8" },
+  Accepted:  { bg:LIGHT,     color:G         },
+  Completed: { bg:"#F0FDF4", color:"#15803d" },
+  Rejected:  { bg:"#FEF2F2", color:RED       },
+  Pending:   { bg:"#FFFBEB", color:AMBER     },
+}[s] || { bg:"#F3F4F6", color:MUTED });
+
+// ── ENROLLMENT WIZARD ─────────────────────────────────────────────────────────
+function EnrollmentWizard({onComplete}) {
+  const [step, setStep] = useState(1);
+  const [form, setForm] = useState({
+    name:"", phone:"", email:"", city:"", address:"",
+    services:[], experience:"", bio:"",
+    aadhaar:"", pan:"", bank:"", ifsc:"", accountName:"",
+    availability:[], languages:[],
+  });
+  const [submitted, setSubmitted] = useState(false);
+
+  const set = (k,v) => setForm(f=>({...f,[k]:v}));
+  const toggleArr = (k,v) => set(k, form[k].includes(v) ? form[k].filter(x=>x!==v) : [...form[k],v]);
+
+  const days = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+  const langs = ["Hindi","English","Kannada","Tamil","Telugu","Marathi","Bengali"];
+
+  if (submitted) return (
+    <div style={{minHeight:"100vh", background:BG, display:"flex", alignItems:"center", justifyContent:"center", padding:24}}>
+      <Card style={{maxWidth:420, width:"100%", textAlign:"center", padding:40}}>
+        <div style={{width:80, height:80, borderRadius:999, background:LIGHT, border:`2px solid ${G}`, display:"flex", alignItems:"center", justifyContent:"center", fontSize:40, margin:"0 auto 20px", boxShadow:`0 0 30px rgba(22,163,74,0.15)`}}>✓</div>
+        <h2 style={{fontSize:24, fontWeight:800, color:TEXT, marginBottom:8, fontFamily:"'Playfair Display',serif"}}>Application Submitted!</h2>
+        <p style={{color:MUTED, fontSize:14, lineHeight:1.7, marginBottom:24}}>Thank you <b style={{color:TEXT}}>{form.name}</b>! We've received your application. Our team will verify your documents and contact you within <b style={{color:G}}>24–48 hours</b>.</p>
+        <div style={{background:LIGHT, borderRadius:14, padding:"14px 18px", marginBottom:20, border:`1px solid rgba(22,163,74,0.2)`, textAlign:"left"}}>
+          <p style={{fontWeight:700, color:G, fontSize:12, marginBottom:10, letterSpacing:0.5}}>WHAT HAPPENS NEXT</p>
+          {["Document verification (Aadhaar & PAN)","Background check (1–2 days)","Training session (online, 2 hrs)","Profile goes live — start earning!"].map((s,i)=>(
+            <div key={i} style={{display:"flex", gap:10, marginBottom:8, alignItems:"center"}}>
+              <div style={{width:22, height:22, borderRadius:999, background:GRAD, color:"#fff", display:"flex", alignItems:"center", justifyContent:"center", fontSize:11, fontWeight:800, flexShrink:0}}>{i+1}</div>
+              <p style={{fontSize:13, color:TEXT}}>{s}</p>
+            </div>
+          ))}
+        </div>
+        <Btn onClick={onComplete}>Go to Pro Dashboard →</Btn>
+      </Card>
+    </div>
+  );
+
+  return (
+    <div style={{minHeight:"100vh", background:BG, fontFamily:"'DM Sans',sans-serif"}}>
+      <style>{`@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Playfair+Display:wght@600;700&display=swap'); *{box-sizing:border-box;margin:0;padding:0} ::-webkit-scrollbar{width:6px} ::-webkit-scrollbar-track{background:#f1f5f9} ::-webkit-scrollbar-thumb{background:#cbd5e1;border-radius:999px} .fade{animation:fadeUp .3s ease} @keyframes fadeUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}`}</style>
+
+      {/* Header */}
+      <div style={{background:GRAD, padding:"18px 24px", display:"flex", alignItems:"center", justifyContent:"space-between", boxShadow:"0 4px 20px rgba(22,163,74,0.25)"}}>
+        <div>
+          <p style={{color:"rgba(255,255,255,0.75)", fontSize:12, marginBottom:2}}>HomeHelp Professional</p>
+          <h1 style={{color:"#fff", fontSize:20, fontWeight:800, fontFamily:"'Playfair Display',serif"}}>Join as a Pro ✦</h1>
+        </div>
+        <div style={{background:"rgba(255,255,255,0.15)", borderRadius:12, padding:"8px 14px", textAlign:"center"}}>
+          <p style={{color:"#fff", fontWeight:800, fontSize:16}}>{step}/4</p>
+          <p style={{color:"rgba(255,255,255,0.7)", fontSize:10}}>Steps</p>
+        </div>
+      </div>
+
+      {/* Progress bar */}
+      <div style={{height:4, background:"rgba(22,163,74,0.1)"}}>
+        <div style={{height:"100%", width:`${(step/4)*100}%`, background:GRAD, transition:"width 0.4s ease"}}/>
+      </div>
+
+      <div style={{maxWidth:560, margin:"0 auto", padding:"24px 20px 40px"}}>
+
+        {/* Step labels */}
+        <div style={{display:"flex", gap:0, marginBottom:24}}>
+          {[["👤","Personal"],["🛠","Services"],["📄","Documents"],["🏦","Payment"]].map(([icon,label],i)=>(
+            <div key={i} style={{flex:1, textAlign:"center", opacity: i+1<=step ? 1 : 0.35}}>
+              <div style={{width:32, height:32, borderRadius:999, background:i+1<step?GRAD:i+1===step?LIGHT:"#F3F4F6", border:i+1===step?`2px solid ${G}`:`2px solid ${i+1<step?G:BORDER}`, display:"flex", alignItems:"center", justifyContent:"center", fontSize:14, margin:"0 auto 4px", color:i+1<step?"#fff":G}}>{i+1<step?"✓":icon}</div>
+              <p style={{fontSize:10, fontWeight:600, color:i+1===step?G:MUTED}}>{label}</p>
+            </div>
+          ))}
+        </div>
+
+        {/* STEP 1 — Personal Info */}
+        {step===1 && (
+          <Card className="fade">
+            <h2 style={{fontSize:20, fontWeight:700, color:TEXT, marginBottom:4, fontFamily:"'Playfair Display',serif"}}>Personal Information</h2>
+            <p style={{color:MUTED, fontSize:13, marginBottom:20}}>Tell us about yourself</p>
+            <Input label="Full Name" placeholder="As on Aadhaar" value={form.name} onChange={v=>set("name",v)} required/>
+            <Input label="Mobile Number" placeholder="+91 9876543210" type="tel" value={form.phone} onChange={v=>set("phone",v)} required hint="OTP will be sent for verification"/>
+            <Input label="Email Address" placeholder="you@email.com" type="email" value={form.email} onChange={v=>set("email",v)} required/>
+            <div style={{marginBottom:14}}>
+              <label style={{display:"block", fontSize:12, fontWeight:700, color:MUTED, marginBottom:5, letterSpacing:0.3}}>CITY <span style={{color:RED}}>*</span></label>
+              <select value={form.city} onChange={e=>set("city",e.target.value)} style={{width:"100%", border:`1.5px solid ${BORDER}`, borderRadius:11, padding:"11px 14px", fontSize:14, fontFamily:"'DM Sans',sans-serif", outline:"none", color:form.city?TEXT:MUTED, background:"#fafafa"}}>
+                <option value="">Select your city</option>
+                {CITIES.map(c=><option key={c}>{c}</option>)}
+              </select>
+            </div>
+            <Input label="Home Address" placeholder="Full address with pincode" value={form.address} onChange={v=>set("address",v)} required/>
+            <div style={{marginBottom:20}}>
+              <label style={{display:"block", fontSize:12, fontWeight:700, color:MUTED, marginBottom:8, letterSpacing:0.3}}>LANGUAGES SPOKEN</label>
+              <div style={{display:"flex", flexWrap:"wrap", gap:8}}>
+                {langs.map(l=>(
+                  <button key={l} onClick={()=>toggleArr("languages",l)} style={{background:form.languages.includes(l)?LIGHT:"#F9FAFB", color:form.languages.includes(l)?G:MUTED, border:`1.5px solid ${form.languages.includes(l)?G:BORDER}`, borderRadius:999, padding:"6px 14px", fontSize:12, fontWeight:600, cursor:"pointer", fontFamily:"'DM Sans',sans-serif"}}>{l}</button>
+                ))}
+              </div>
+            </div>
+            <Btn onClick={()=>form.name&&form.phone&&form.city?setStep(2):null} disabled={!form.name||!form.phone||!form.city}>Continue →</Btn>
+          </Card>
+        )}
+
+        {/* STEP 2 — Services & Experience */}
+        {step===2 && (
+          <Card className="fade">
+            <h2 style={{fontSize:20, fontWeight:700, color:TEXT, marginBottom:4, fontFamily:"'Playfair Display',serif"}}>Your Skills & Services</h2>
+            <p style={{color:MUTED, fontSize:13, marginBottom:20}}>Select everything you can do</p>
+            <div style={{marginBottom:18}}>
+              <label style={{display:"block", fontSize:12, fontWeight:700, color:MUTED, marginBottom:8, letterSpacing:0.3}}>SERVICES YOU OFFER <span style={{color:RED}}>*</span></label>
+              <div style={{display:"flex", flexWrap:"wrap", gap:8}}>
+                {ALL_SERVICES.map(s=>(
+                  <button key={s} onClick={()=>toggleArr("services",s)} style={{background:form.services.includes(s)?LIGHT:"#F9FAFB", color:form.services.includes(s)?G:MUTED, border:`1.5px solid ${form.services.includes(s)?G:BORDER}`, borderRadius:10, padding:"7px 14px", fontSize:12, fontWeight:600, cursor:"pointer", fontFamily:"'DM Sans',sans-serif", transition:"all .15s"}}>
+                    {form.services.includes(s)?"✓ ":""}{s}
+                  </button>
+                ))}
+              </div>
+              {form.services.length>0&&<p style={{fontSize:11, color:G, marginTop:8, fontWeight:600}}>{form.services.length} service(s) selected</p>}
+            </div>
+            <div style={{marginBottom:14}}>
+              <label style={{display:"block", fontSize:12, fontWeight:700, color:MUTED, marginBottom:5, letterSpacing:0.3}}>YEARS OF EXPERIENCE <span style={{color:RED}}>*</span></label>
+              <div style={{display:"flex", gap:8}}>
+                {["Less than 1","1–2","3–5","5–10","10+"].map(e=>(
+                  <button key={e} onClick={()=>set("experience",e)} style={{flex:1, background:form.experience===e?LIGHT:"#F9FAFB", color:form.experience===e?G:MUTED, border:`1.5px solid ${form.experience===e?G:BORDER}`, borderRadius:10, padding:"9px 4px", fontSize:11, fontWeight:700, cursor:"pointer", fontFamily:"'DM Sans',sans-serif"}}>{e}</button>
+                ))}
+              </div>
+            </div>
+            <div style={{marginBottom:18}}>
+              <label style={{display:"block", fontSize:12, fontWeight:700, color:MUTED, marginBottom:8, letterSpacing:0.3}}>AVAILABILITY</label>
+              <div style={{display:"flex", gap:8}}>
+                {days.map(d=>(
+                  <button key={d} onClick={()=>toggleArr("availability",d)} style={{flex:1, background:form.availability.includes(d)?GRAD:"#F9FAFB", color:form.availability.includes(d)?"#fff":MUTED, border:`1.5px solid ${form.availability.includes(d)?G:BORDER}`, borderRadius:10, padding:"9px 2px", fontSize:12, fontWeight:700, cursor:"pointer", fontFamily:"'DM Sans',sans-serif"}}>{d}</button>
+                ))}
+              </div>
+            </div>
+            <div style={{marginBottom:20}}>
+              <label style={{display:"block", fontSize:12, fontWeight:700, color:MUTED, marginBottom:5, letterSpacing:0.3}}>BIO / ABOUT YOU</label>
+              <textarea value={form.bio} onChange={e=>set("bio",e.target.value)} placeholder="Tell customers about your experience, specialties, and why they should choose you…" rows={3} style={{width:"100%", border:`1.5px solid ${BORDER}`, borderRadius:11, padding:"11px 14px", fontSize:14, fontFamily:"'DM Sans',sans-serif", outline:"none", resize:"none", color:TEXT, background:"#fafafa"}}/>
+            </div>
+            <div style={{display:"flex", gap:10}}>
+              <Btn outline onClick={()=>setStep(1)} full={false} sm>← Back</Btn>
+              <Btn onClick={()=>form.services.length>0&&form.experience?setStep(3):null} disabled={!form.services.length||!form.experience}>Continue →</Btn>
+            </div>
+          </Card>
+        )}
+
+        {/* STEP 3 — Documents */}
+        {step===3 && (
+          <Card className="fade">
+            <h2 style={{fontSize:20, fontWeight:700, color:TEXT, marginBottom:4, fontFamily:"'Playfair Display',serif"}}>Identity & Verification</h2>
+            <p style={{color:MUTED, fontSize:13, marginBottom:20}}>Required for background verification</p>
+            <div style={{background:"#FFF7ED", borderRadius:14, padding:"12px 16px", marginBottom:20, border:"1px solid rgba(245,158,11,0.2)"}}>
+              <p style={{color:AMBER, fontWeight:700, fontSize:12, marginBottom:4}}>⚠ Why we need this</p>
+              <p style={{color:"#92400e", fontSize:12, lineHeight:1.6}}>All documents are encrypted and used only for Aadhaar eKYC verification. We never share your data with customers.</p>
+            </div>
+            <Input label="Aadhaar Number" placeholder="XXXX XXXX XXXX" value={form.aadhaar} onChange={v=>set("aadhaar",v)} required hint="12-digit Aadhaar number"/>
+            <Input label="PAN Number" placeholder="ABCDE1234F" value={form.pan} onChange={v=>set("pan",v)} hint="Optional but speeds up verification"/>
+
+            {/* Upload areas */}
+            {[["Aadhaar Card Photo","Upload front side of Aadhaar","📄"],["Selfie with Aadhaar","Hold Aadhaar next to your face","🤳"],["Experience Certificate","Optional — speeds up approval","📋"]].map(([title,sub,icon])=>(
+              <div key={title} style={{border:`2px dashed ${BORDER}`, borderRadius:14, padding:"18px", marginBottom:12, textAlign:"center", cursor:"pointer", background:"#FAFAFA", transition:"border-color .2s"}} onMouseEnter={e=>e.currentTarget.style.borderColor=G} onMouseLeave={e=>e.currentTarget.style.borderColor=BORDER}>
+                <div style={{fontSize:28, marginBottom:6}}>{icon}</div>
+                <p style={{fontWeight:700, color:TEXT, fontSize:13}}>{title}</p>
+                <p style={{color:MUTED, fontSize:11, marginTop:3}}>{sub}</p>
+                <p style={{color:G, fontSize:11, fontWeight:700, marginTop:8}}>Tap to upload</p>
+              </div>
+            ))}
+            <div style={{display:"flex", gap:10}}>
+              <Btn outline onClick={()=>setStep(2)} full={false} sm>← Back</Btn>
+              <Btn onClick={()=>form.aadhaar.length>=12?setStep(4):null} disabled={form.aadhaar.length<12}>Continue →</Btn>
+            </div>
+          </Card>
+        )}
+
+        {/* STEP 4 — Bank & Submit */}
+        {step===4 && (
+          <Card className="fade">
+            <h2 style={{fontSize:20, fontWeight:700, color:TEXT, marginBottom:4, fontFamily:"'Playfair Display',serif"}}>Payment Details</h2>
+            <p style={{color:MUTED, fontSize:13, marginBottom:20}}>Where should we send your earnings?</p>
+            <Input label="Account Holder Name" placeholder="As per bank records" value={form.accountName} onChange={v=>set("accountName",v)} required/>
+            <Input label="Bank Account Number" placeholder="XXXXXXXXXX" value={form.bank} onChange={v=>set("bank",v)} required/>
+            <Input label="IFSC Code" placeholder="SBIN0001234" value={form.ifsc} onChange={v=>set("ifsc",v)} required hint="Find on your cheque book or passbook"/>
+
+            {/* Earnings preview */}
+            <div style={{background:LIGHT, borderRadius:14, padding:"14px 16px", marginBottom:20, border:`1px solid rgba(22,163,74,0.2)`}}>
+              <p style={{fontWeight:700, color:G, fontSize:12, marginBottom:12, letterSpacing:0.5}}>💸 YOUR EARNING POTENTIAL</p>
+              {[["Per service","₹149 – ₹699"],["Monthly (avg 20 jobs)","₹8,000 – ₹25,000"],["Top earners","₹35,000+/month"],["Payout cycle","Every Monday"]].map(([k,v])=>(
+                <div key={k} style={{display:"flex", justifyContent:"space-between", marginBottom:8}}>
+                  <span style={{color:MUTED, fontSize:13}}>{k}</span>
+                  <span style={{color:TEXT, fontWeight:700, fontSize:13}}>{v}</span>
+                </div>
+              ))}
+            </div>
+
+            {/* Terms */}
+            <div style={{display:"flex", gap:10, alignItems:"flex-start", marginBottom:20}}>
+              <input type="checkbox" style={{marginTop:3, accentColor:G}} id="terms"/>
+              <label htmlFor="terms" style={{fontSize:12, color:MUTED, lineHeight:1.6}}>I agree to the <span style={{color:G, fontWeight:700}}>Terms of Service</span>, <span style={{color:G, fontWeight:700}}>Background Check Policy</span>, and confirm that all information provided is accurate.</label>
+            </div>
+            <div style={{display:"flex", gap:10}}>
+              <Btn outline onClick={()=>setStep(3)} full={false} sm>← Back</Btn>
+              <Btn onClick={()=>form.bank&&form.ifsc&&form.accountName?setSubmitted(true):null} disabled={!form.bank||!form.ifsc||!form.accountName}>Submit Application 🎉</Btn>
+            </div>
+          </Card>
+        )}
+
+        {/* Trust badges */}
+        <div style={{display:"flex", gap:8, marginTop:20, justifyContent:"center", flexWrap:"wrap"}}>
+          {["🔒 Aadhaar Verified","🛡 Insured Work","💳 Weekly Payouts","⭐ Rated by Customers"].map(b=>(
+            <span key={b} style={{background:CARD, border:`1px solid ${BORDER}`, borderRadius:999, padding:"5px 12px", fontSize:11, fontWeight:600, color:MUTED}}>{b}</span>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── PRO DASHBOARD ─────────────────────────────────────────────────────────────
+function ProDashboard({onLogout}) {
+  const [tab, setTab] = useState("home");
+  const [bookings, setBookings] = useState(SAMPLE_BOOKINGS);
+  const [isOnline, setIsOnline] = useState(true);
+  const [showDetail, setShowDetail] = useState(null);
+  const [showLogout, setShowLogout] = useState(false);
+
+  const pending  = bookings.filter(b=>b.status==="New");
+  const accepted = bookings.filter(b=>b.status==="Accepted");
+  const done     = bookings.filter(b=>b.status==="Completed");
+  const todayEarned = done.reduce((s,b)=>s+b.amount,0);
+
+  const acceptJob  = id => setBookings(bs=>bs.map(b=>b.id===id?{...b,status:"Accepted"}:b));
+  const completeJob= id => setBookings(bs=>bs.map(b=>b.id===id?{...b,status:"Completed"}:b));
+  const declineJob = id => setBookings(bs=>bs.map(b=>b.id===id?{...b,status:"Rejected"}:b));
+
+  const NavBtn = ({id, icon, label}) => (
+    <button onClick={()=>setTab(id)} style={{flex:1, display:"flex", flexDirection:"column", alignItems:"center", gap:3, background:"none", border:"none", cursor:"pointer", fontFamily:"'DM Sans',sans-serif", padding:"8px 0"}}>
+      <span style={{fontSize:20, filter:tab===id?"none":"grayscale(1) opacity(.45)"}}>{icon}</span>
+      <span style={{fontSize:9, fontWeight:700, color:tab===id?G:"#9ca3af"}}>{label}</span>
+      {tab===id&&<div style={{width:16, height:3, background:GRAD, borderRadius:999}}/>}
+    </button>
+  );
+
+  return (
+    <div style={{minHeight:"100vh", background:BG, fontFamily:"'DM Sans',sans-serif", maxWidth:480, margin:"0 auto", position:"relative", boxShadow:"0 0 40px rgba(0,0,0,0.1)"}}>
+      <style>{`@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Playfair+Display:wght@600;700&display=swap'); *{box-sizing:border-box;margin:0;padding:0} ::-webkit-scrollbar{width:0} .fade{animation:fadeUp .3s ease} @keyframes fadeUp{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}`}</style>
+
+      {/* Logout confirmation modal */}
+      {showLogout && (
+        <div style={{position:"fixed", inset:0, background:"rgba(0,0,0,0.5)", zIndex:300, display:"flex", alignItems:"center", justifyContent:"center", padding:20, backdropFilter:"blur(6px)"}}>
+          <div style={{background:CARD, borderRadius:24, padding:28, width:"100%", maxWidth:320, border:`1px solid ${BORDER}`, textAlign:"center", boxShadow:"0 20px 60px rgba(0,0,0,0.15)"}}>
+            <div style={{width:64, height:64, borderRadius:999, background:"rgba(239,68,68,0.08)", border:"1px solid rgba(239,68,68,0.2)", display:"flex", alignItems:"center", justifyContent:"center", fontSize:30, margin:"0 auto 16px"}}>🚪</div>
+            <h3 style={{fontSize:18, fontWeight:800, color:TEXT, fontFamily:"'Playfair Display',serif", marginBottom:8}}>Log Out?</h3>
+            <p style={{color:MUTED, fontSize:13, lineHeight:1.6, marginBottom:24}}>You'll need to log back in to accept new bookings. Make sure you've finished your active jobs.</p>
+            <div style={{display:"flex", gap:10}}>
+              <button onClick={()=>setShowLogout(false)} style={{flex:1, background:"#F3F4F6", border:"none", borderRadius:13, padding:"13px 0", fontSize:14, fontWeight:700, cursor:"pointer", color:MUTED, fontFamily:"'DM Sans',sans-serif"}}>Cancel</button>
+              <button onClick={()=>{setShowLogout(false); onLogout();}} style={{flex:1, background:"rgba(239,68,68,0.9)", border:"none", borderRadius:13, padding:"13px 0", fontSize:14, fontWeight:700, cursor:"pointer", color:"#fff", fontFamily:"'DM Sans',sans-serif"}}>Yes, Log Out</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Booking detail sheet */}
+      {showDetail && (
+        <div style={{position:"fixed", inset:0, background:"rgba(0,0,0,0.4)", zIndex:200, display:"flex", alignItems:"flex-end", backdropFilter:"blur(4px)"}}>
+          <div style={{background:CARD, borderRadius:"24px 24px 0 0", width:"100%", maxWidth:480, margin:"0 auto", padding:24, maxHeight:"80vh", overflowY:"auto", border:"1px solid rgba(22,163,74,0.1)"}}>
+            <div style={{display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:18}}>
+              <h3 style={{fontSize:18, fontWeight:700, color:TEXT, fontFamily:"'Playfair Display',serif"}}>Booking #{showDetail.id}</h3>
+              <button onClick={()=>setShowDetail(null)} style={{background:"#F3F4F6", border:"none", borderRadius:10, padding:"7px 11px", fontSize:14, cursor:"pointer", color:MUTED}}>✕</button>
+            </div>
+            <div style={{background:LIGHT, borderRadius:14, padding:"14px 16px", marginBottom:16, border:`1px solid rgba(22,163,74,0.15)`}}>
+              {[["Service",showDetail.service],["Customer",showDetail.customer],["Date & Time",showDetail.time],["Address",showDetail.addr],["Amount",`₹${showDetail.amount}`],["Status",showDetail.status]].map(([k,v])=>(
+                <div key={k} style={{display:"flex", justifyContent:"space-between", marginBottom:8}}>
+                  <span style={{color:MUTED, fontSize:13}}>{k}</span>
+                  <span style={{color:k==="Amount"?G:TEXT, fontWeight:700, fontSize:13}}>{v}</span>
+                </div>
+              ))}
+            </div>
+            {showDetail.status==="New" && (
+              <div style={{display:"flex", gap:10}}>
+                <Btn outline color={RED} onClick={()=>{declineJob(showDetail.id);setShowDetail(null);}}>✕ Decline</Btn>
+                <Btn onClick={()=>{acceptJob(showDetail.id);setShowDetail(null);}}>✓ Accept Job</Btn>
+              </div>
+            )}
+            {showDetail.status==="Accepted" && (
+              <Btn onClick={()=>{completeJob(showDetail.id);setShowDetail(null);}}>✓ Mark as Completed</Btn>
+            )}
+            {showDetail.status==="Completed" && (
+              <div style={{background:"#F0FDF4", borderRadius:12, padding:"12px 16px", textAlign:"center", border:`1px solid rgba(22,163,74,0.2)`}}>
+                <p style={{color:G, fontWeight:700, fontSize:14}}>✓ Job Completed</p>
+                <p style={{color:MUTED, fontSize:12, marginTop:3}}>₹{showDetail.amount} will be credited on Monday</p>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      <div style={{paddingBottom:72}}>
+
+        {/* HOME TAB */}
+        {tab==="home" && (
+          <div className="fade">
+            {/* Header */}
+            <div style={{background:GRAD, padding:"48px 20px 24px", borderRadius:"0 0 28px 28px"}}>
+              <div style={{display:"flex", justifyContent:"space-between", alignItems:"flex-start"}}>
+                <div>
+                  <p style={{color:"rgba(255,255,255,0.75)", fontSize:12}}>Welcome back</p>
+                  <h2 style={{color:"#fff", fontSize:22, fontWeight:800, fontFamily:"'Playfair Display',serif"}}>Priya M. 👩</h2>
+                  <p style={{color:"rgba(255,255,255,0.75)", fontSize:12, marginTop:3}}>Elite Pro · ★ 4.9 · 320 jobs</p>
+                </div>
+                {/* Online toggle */}
+                <div style={{textAlign:"center"}}>
+                  <p style={{color:"rgba(255,255,255,0.75)", fontSize:10, marginBottom:6}}>STATUS</p>
+                  <div onClick={()=>setIsOnline(o=>!o)} style={{width:52, height:28, borderRadius:999, background:isOnline?"rgba(255,255,255,0.3)":"rgba(0,0,0,0.2)", cursor:"pointer", position:"relative", transition:"background .3s"}}>
+                    <div style={{position:"absolute", top:4, left:isOnline?28:4, width:20, height:20, borderRadius:999, background:"#fff", transition:"left .3s", boxShadow:"0 2px 6px rgba(0,0,0,0.2)"}}/>
+                  </div>
+                  <p style={{color:isOnline?"#bbf7d0":"rgba(255,255,255,0.5)", fontSize:10, marginTop:4, fontWeight:700}}>{isOnline?"ONLINE":"OFFLINE"}</p>
+                </div>
+              </div>
+              {/* Stats */}
+              <div style={{display:"flex", gap:10, marginTop:18}}>
+                {[[`₹${todayEarned}`,"Today's Earnings"],[`${pending.length}`,"New Requests"],[`${accepted.length}`,"In Progress"]].map(([v,l])=>(
+                  <div key={l} style={{flex:1, background:"rgba(255,255,255,0.15)", borderRadius:14, padding:"12px 10px", textAlign:"center"}}>
+                    <p style={{color:"#fff", fontWeight:800, fontSize:17}}>{v}</p>
+                    <p style={{color:"rgba(255,255,255,0.7)", fontSize:9, marginTop:2}}>{l}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div style={{padding:"16px 16px 0"}}>
+              {/* New requests */}
+              {pending.length > 0 && (
+                <>
+                  <div style={{display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:10}}>
+                    <p style={{fontWeight:800, fontSize:15, color:TEXT, fontFamily:"'Playfair Display',serif"}}>🔔 New Requests</p>
+                    <Badge label={`${pending.length} new`} color="#1d4ed8" bg="#EFF6FF"/>
+                  </div>
+                  {pending.map(b=>(
+                    <Card key={b.id} style={{marginBottom:10, padding:16}}>
+                      <div style={{display:"flex", justifyContent:"space-between", alignItems:"flex-start", marginBottom:10}}>
+                        <div>
+                          <p style={{fontWeight:700, color:TEXT, fontSize:14}}>{b.service}</p>
+                          <p style={{color:MUTED, fontSize:12, marginTop:2}}>👤 {b.customer} · {b.time}</p>
+                          <p style={{color:MUTED, fontSize:12}}>📍 {b.addr}</p>
+                        </div>
+                        <p style={{fontWeight:800, color:G, fontSize:16}}>₹{b.amount}</p>
+                      </div>
+                      <div style={{display:"flex", gap:8}}>
+                        <Btn sm outline color={RED} onClick={()=>declineJob(b.id)} full={false}>✕ Decline</Btn>
+                        <Btn sm onClick={()=>acceptJob(b.id)}>✓ Accept</Btn>
+                        <button onClick={()=>setShowDetail(b)} style={{background:"#F3F4F6", border:"none", borderRadius:10, padding:"8px 12px", fontSize:12, fontWeight:600, cursor:"pointer", color:MUTED, fontFamily:"'DM Sans',sans-serif"}}>Details</button>
+                      </div>
+                    </Card>
+                  ))}
+                </>
+              )}
+
+              {/* Active jobs */}
+              {accepted.length > 0 && (
+                <>
+                  <p style={{fontWeight:800, fontSize:15, color:TEXT, marginBottom:10, marginTop:8, fontFamily:"'Playfair Display',serif"}}>⚡ Active Jobs</p>
+                  {accepted.map(b=>(
+                    <Card key={b.id} style={{marginBottom:10, padding:16, border:`1.5px solid rgba(22,163,74,0.2)`}}>
+                      <div style={{display:"flex", justifyContent:"space-between", alignItems:"flex-start", marginBottom:10}}>
+                        <div>
+                          <p style={{fontWeight:700, color:TEXT, fontSize:14}}>{b.service}</p>
+                          <p style={{color:MUTED, fontSize:12, marginTop:2}}>👤 {b.customer} · {b.time}</p>
+                          <p style={{color:MUTED, fontSize:12}}>📍 {b.addr}</p>
+                        </div>
+                        <p style={{fontWeight:800, color:G, fontSize:16}}>₹{b.amount}</p>
+                      </div>
+                      <div style={{display:"flex", gap:8}}>
+                        <Btn sm onClick={()=>completeJob(b.id)}>✓ Mark Complete</Btn>
+                        <button onClick={()=>setShowDetail(b)} style={{background:"#F3F4F6", border:"none", borderRadius:10, padding:"8px 12px", fontSize:12, fontWeight:600, cursor:"pointer", color:MUTED, fontFamily:"'DM Sans',sans-serif"}}>Navigate 🗺</button>
+                      </div>
+                    </Card>
+                  ))}
+                </>
+              )}
+
+              {pending.length===0 && accepted.length===0 && (
+                <div style={{textAlign:"center", padding:"32px 0"}}>
+                  <div style={{fontSize:48, marginBottom:12}}>☕</div>
+                  <p style={{fontWeight:700, color:TEXT, fontSize:15}}>You're all caught up!</p>
+                  <p style={{color:MUTED, fontSize:13, marginTop:4}}>New bookings will appear here</p>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* BOOKINGS TAB */}
+        {tab==="bookings" && (
+          <div className="fade">
+            <div style={{background:GRAD, padding:"48px 20px 20px"}}>
+              <h2 style={{color:"#fff", fontSize:20, fontWeight:800, fontFamily:"'Playfair Display',serif"}}>📦 All Bookings</h2>
+              <p style={{color:"rgba(255,255,255,0.75)", fontSize:12, marginTop:3}}>{bookings.length} total bookings</p>
+            </div>
+            <div style={{padding:16}}>
+              {bookings.map(b=>(
+                <Card key={b.id} style={{marginBottom:10, padding:16}} onClick={()=>setShowDetail(b)}>
+                  <div style={{display:"flex", justifyContent:"space-between", alignItems:"flex-start"}}>
+                    <div style={{flex:1}}>
+                      <div style={{display:"flex", gap:8, alignItems:"center", marginBottom:4}}>
+                        <p style={{fontWeight:700, color:TEXT, fontSize:14}}>{b.service}</p>
+                        <span style={{...statusStyle(b.status), background:statusStyle(b.status).bg, color:statusStyle(b.status).color, borderRadius:8, padding:"2px 8px", fontSize:10, fontWeight:700}}>{b.status}</span>
+                      </div>
+                      <p style={{color:MUTED, fontSize:12}}>👤 {b.customer} · {b.time}</p>
+                      <p style={{color:MUTED, fontSize:12}}>📍 {b.addr}</p>
+                    </div>
+                    <p style={{fontWeight:800, color:G, fontSize:15, marginLeft:8}}>₹{b.amount}</p>
+                  </div>
+                </Card>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* EARNINGS TAB */}
+        {tab==="earnings" && (
+          <div className="fade">
+            <div style={{background:GRAD, padding:"48px 20px 24px", borderRadius:"0 0 28px 28px"}}>
+              <h2 style={{color:"#fff", fontSize:20, fontWeight:800, fontFamily:"'Playfair Display',serif"}}>💸 Earnings</h2>
+              <p style={{color:"rgba(255,255,255,0.75)", fontSize:12, marginTop:3}}>Weekly payout — every Monday</p>
+              <div style={{background:"rgba(255,255,255,0.15)", borderRadius:16, padding:"16px 18px", marginTop:14}}>
+                <p style={{color:"rgba(255,255,255,0.75)", fontSize:12}}>This Month's Total</p>
+                <p style={{color:"#fff", fontSize:28, fontWeight:800, marginTop:4}}>₹23,800</p>
+                <p style={{color:"rgba(255,255,255,0.7)", fontSize:12, marginTop:2}}>59 jobs · ₹1,610 in tips</p>
+              </div>
+            </div>
+            <div style={{padding:16}}>
+              <p style={{fontWeight:800, fontSize:15, color:TEXT, marginBottom:12, fontFamily:"'Playfair Display',serif"}}>Weekly Breakdown</p>
+              {EARNINGS.map((e,i)=>(
+                <Card key={i} style={{marginBottom:10, padding:16}}>
+                  <div style={{display:"flex", justifyContent:"space-between", alignItems:"center"}}>
+                    <div>
+                      <p style={{fontWeight:700, color:TEXT, fontSize:14}}>{e.week}</p>
+                      <p style={{color:MUTED, fontSize:12, marginTop:2}}>{e.jobs} jobs completed</p>
+                    </div>
+                    <div style={{textAlign:"right"}}>
+                      <p style={{fontWeight:800, color:G, fontSize:16}}>₹{e.earned.toLocaleString()}</p>
+                      <p style={{color:AMBER, fontSize:11, fontWeight:600}}>+₹{e.tips} tips</p>
+                    </div>
+                  </div>
+                  <div style={{background:"#F3F4F6", borderRadius:6, height:4, marginTop:12, overflow:"hidden"}}>
+                    <div style={{height:"100%", width:`${(e.jobs/22)*100}%`, background:GRAD, borderRadius:6}}/>
+                  </div>
+                </Card>
+              ))}
+              <Card style={{padding:16}}>
+                <p style={{fontWeight:700, color:TEXT, fontSize:14, marginBottom:12}}>Payment Method</p>
+                <div style={{display:"flex", gap:12, alignItems:"center"}}>
+                  <div style={{width:44, height:44, borderRadius:12, background:LIGHT, border:`1px solid rgba(22,163,74,0.2)`, display:"flex", alignItems:"center", justifyContent:"center", fontSize:22}}>🏦</div>
+                  <div>
+                    <p style={{fontWeight:700, color:TEXT, fontSize:13}}>SBI Bank Account</p>
+                    <p style={{color:MUTED, fontSize:11}}>XXXX XXXX 4521 · IFSC: SBIN0012</p>
+                  </div>
+                </div>
+              </Card>
+            </div>
+          </div>
+        )}
+
+        {/* PROFILE TAB */}
+        {tab==="profile" && (
+          <div className="fade">
+            <div style={{background:GRAD, padding:"48px 20px 32px", textAlign:"center", borderRadius:"0 0 28px 28px"}}>
+              <div style={{width:72, height:72, borderRadius:999, background:"rgba(255,255,255,0.2)", border:"3px solid rgba(255,255,255,0.4)", display:"flex", alignItems:"center", justifyContent:"center", fontSize:36, margin:"0 auto 10px"}}>👩</div>
+              <h2 style={{color:"#fff", fontSize:20, fontWeight:800, fontFamily:"'Playfair Display',serif"}}>Priya Mehta</h2>
+              <p style={{color:"rgba(255,255,255,0.75)", fontSize:12, marginTop:2}}>Elite Pro · Bangalore</p>
+              <div style={{display:"flex", justifyContent:"center", gap:14, marginTop:14}}>
+                {[["4.9★","Rating"],["320","Jobs"],["₹23.8K","This Month"]].map(([v,l])=>(
+                  <div key={l} style={{background:"rgba(255,255,255,0.15)", borderRadius:12, padding:"10px 14px", textAlign:"center"}}>
+                    <p style={{color:"#fff", fontWeight:800, fontSize:14}}>{v}</p>
+                    <p style={{color:"rgba(255,255,255,0.7)", fontSize:10}}>{l}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div style={{padding:16}}>
+              {[["🛠","My Services","Deep Cleaning, Laundry..."],["📍","Service Areas","Koramangala, HSR Layout..."],["📅","Availability","Mon–Sat, 7AM–7PM"],["💳","Payment","SBI XXXX4521"],["⭐","My Reviews","4.9 avg · 298 reviews"],["📱","Notifications","All enabled"],["❓","Help & Support","24/7"],["🚪","Logout",""]].map(([icon,label,sub],i)=>(
+                <Card key={i} style={{marginBottom:8, padding:"13px 16px"}} onClick={label==="Logout"?()=>setShowLogout(true):undefined}>
+                  <div style={{display:"flex", alignItems:"center", gap:12}}>
+                    <div style={{width:38, height:38, borderRadius:12, background:label==="Logout"?"rgba(239,68,68,0.08)":LIGHT, border:`1px solid ${label==="Logout"?"rgba(239,68,68,0.15)":"rgba(22,163,74,0.12)"}`, display:"flex", alignItems:"center", justifyContent:"center", fontSize:17}}>{icon}</div>
+                    <div style={{flex:1}}>
+                      <p style={{fontWeight:700, color:label==="Logout"?RED:TEXT, fontSize:13}}>{label}</p>
+                      {sub&&<p style={{color:MUTED, fontSize:11, marginTop:1}}>{sub}</p>}
+                    </div>
+                    {label!=="Logout"&&<span style={{color:"#D1D5DB", fontSize:16}}>›</span>}
+                  </div>
+                </Card>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Bottom nav */}
+      <div style={{position:"fixed", bottom:0, left:"50%", transform:"translateX(-50%)", width:"100%", maxWidth:480, background:"rgba(255,255,255,0.96)", backdropFilter:"blur(20px)", borderTop:`1px solid ${BORDER}`, display:"flex", justifyContent:"space-around", padding:"8px 0 12px", zIndex:100}}>
+        <NavBtn id="home"     icon="🏠" label="Home"    />
+        <NavBtn id="bookings" icon="📦" label="Bookings"/>
+        <NavBtn id="earnings" icon="💸" label="Earnings"/>
+        <NavBtn id="profile"  icon="👤" label="Profile" />
+      </div>
+    </div>
+  );
+}
+
+// ── ADMIN PANEL ───────────────────────────────────────────────────────────────
+function AdminPanel({onBack}) {
+  const [tab, setTab] = useState("applications");
+  const [apps, setApps] = useState(PENDING_PROS);
+  const [selected, setSelected] = useState(null);
+  const [search, setSearch] = useState("");
+
+  const approve = id => { setApps(a=>a.map(p=>p.id===id?{...p,status:"Approved"}:p)); setSelected(null); };
+  const reject  = id => { setApps(a=>a.map(p=>p.id===id?{...p,status:"Rejected"}:p)); setSelected(null); };
+
+  const pending  = apps.filter(a=>!a.status);
+  const approved = apps.filter(a=>a.status==="Approved");
+  const rejected = apps.filter(a=>a.status==="Rejected");
+
+  return (
+    <div style={{minHeight:"100vh", background:"#0f172a", fontFamily:"'DM Sans',sans-serif"}}>
+      <style>{`@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Playfair+Display:wght@600;700&display=swap'); *{box-sizing:border-box;margin:0;padding:0} ::-webkit-scrollbar{width:6px} ::-webkit-scrollbar-track{background:#1e293b} ::-webkit-scrollbar-thumb{background:#334155;border-radius:999px} .fade{animation:fadeUp .3s ease} @keyframes fadeUp{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}`}</style>
+
+      {/* Pro detail sheet */}
+      {selected && (
+        <div style={{position:"fixed", inset:0, background:"rgba(0,0,0,0.7)", zIndex:200, display:"flex", alignItems:"center", justifyContent:"center", padding:20, backdropFilter:"blur(6px)"}}>
+          <div style={{background:"#1e293b", borderRadius:24, padding:24, width:"100%", maxWidth:420, border:"1px solid rgba(255,255,255,0.08)", maxHeight:"85vh", overflowY:"auto"}}>
+            <div style={{display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:18}}>
+              <h3 style={{color:"#fff", fontWeight:700, fontSize:17, fontFamily:"'Playfair Display',serif"}}>Application — {selected.id}</h3>
+              <button onClick={()=>setSelected(null)} style={{background:"rgba(255,255,255,0.08)", border:"none", borderRadius:10, padding:"7px 11px", color:"#94a3b8", fontSize:14, cursor:"pointer"}}>✕</button>
+            </div>
+            <div style={{background:"rgba(255,255,255,0.04)", borderRadius:14, padding:"14px 16px", marginBottom:16, border:"1px solid rgba(255,255,255,0.06)"}}>
+              {[["Name",selected.name],["Phone",selected.phone],["City",selected.city],["Experience",selected.exp+" years"],["Aadhaar",selected.aadhaar],["Submitted",selected.submitted],["Docs Uploaded",selected.docs?"✓ Yes":"✗ Missing"]].map(([k,v])=>(
+                <div key={k} style={{display:"flex", justifyContent:"space-between", marginBottom:8}}>
+                  <span style={{color:"#64748b", fontSize:13}}>{k}</span>
+                  <span style={{color:k==="Docs Uploaded"?(selected.docs?"#22c55e":"#ef4444"):"#e2e8f0", fontWeight:600, fontSize:13}}>{v}</span>
+                </div>
+              ))}
+            </div>
+            <div style={{marginBottom:16}}>
+              <p style={{color:"#64748b", fontSize:12, fontWeight:700, marginBottom:8, letterSpacing:0.5}}>SERVICES OFFERED</p>
+              <div style={{display:"flex", flexWrap:"wrap", gap:6}}>
+                {selected.services.map(s=><span key={s} style={{background:"rgba(22,163,74,0.12)", color:"#4ade80", borderRadius:8, padding:"4px 10px", fontSize:11, fontWeight:600}}>{s}</span>)}
+              </div>
+            </div>
+            {!selected.status && (
+              <div style={{display:"flex", gap:10}}>
+                <button onClick={()=>reject(selected.id)} style={{flex:1, background:"rgba(239,68,68,0.12)", border:"1px solid rgba(239,68,68,0.3)", borderRadius:12, padding:"13px 0", fontSize:13, fontWeight:700, cursor:"pointer", color:"#ef4444", fontFamily:"'DM Sans',sans-serif"}}>✕ Reject</button>
+                <button onClick={()=>approve(selected.id)} style={{flex:1, background:GRAD, border:"none", borderRadius:12, padding:"13px 0", fontSize:13, fontWeight:700, cursor:"pointer", color:"#fff", fontFamily:"'DM Sans',sans-serif"}}>✓ Approve</button>
+              </div>
+            )}
+            {selected.status && (
+              <div style={{textAlign:"center", padding:"10px 0", background:selected.status==="Approved"?"rgba(22,163,74,0.1)":"rgba(239,68,68,0.1)", borderRadius:12, border:`1px solid ${selected.status==="Approved"?"rgba(22,163,74,0.2)":"rgba(239,68,68,0.2)"}`}}>
+                <p style={{color:selected.status==="Approved"?"#4ade80":"#ef4444", fontWeight:700}}>{selected.status==="Approved"?"✓ Application Approved":"✕ Application Rejected"}</p>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Admin header */}
+      <div style={{background:"linear-gradient(135deg,#0f172a,#1e293b)", padding:"20px 24px 16px", borderBottom:"1px solid rgba(255,255,255,0.06)"}}>
+        <div style={{display:"flex", justifyContent:"space-between", alignItems:"center"}}>
+          <div>
+            <p style={{color:"#64748b", fontSize:11, fontWeight:600, letterSpacing:1}}>HOMEHELP</p>
+            <h1 style={{color:"#fff", fontSize:20, fontWeight:800, fontFamily:"'Playfair Display',serif", marginTop:2}}>Admin Panel ⚙️</h1>
+          </div>
+          <button onClick={onBack} style={{background:"rgba(255,255,255,0.08)", border:"1px solid rgba(255,255,255,0.1)", borderRadius:10, padding:"8px 14px", color:"#94a3b8", fontSize:12, fontWeight:600, cursor:"pointer", fontFamily:"'DM Sans',sans-serif"}}>← Exit</button>
+        </div>
+        {/* Stats */}
+        <div style={{display:"flex", gap:10, marginTop:16}}>
+          {[[pending.length,"Pending","#fbbf24"],[approved.length,"Approved","#4ade80"],[rejected.length,"Rejected","#f87171"],["1,240","Total Pros","#60a5fa"]].map(([v,l,c])=>(
+            <div key={l} style={{flex:1, background:"rgba(255,255,255,0.05)", borderRadius:12, padding:"10px 8px", textAlign:"center", border:"1px solid rgba(255,255,255,0.06)"}}>
+              <p style={{color:c, fontWeight:800, fontSize:16}}>{v}</p>
+              <p style={{color:"#475569", fontSize:9, marginTop:2}}>{l}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Tabs */}
+      <div style={{display:"flex", borderBottom:"1px solid rgba(255,255,255,0.06)", background:"#0f172a"}}>
+        {[["applications","Applications"],["professionals","All Pros"],["analytics","Analytics"]].map(([id,label])=>(
+          <button key={id} onClick={()=>setTab(id)} style={{flex:1, padding:"14px 0", background:"none", border:"none", color:tab===id?"#4ade80":"#475569", fontWeight:700, fontSize:13, cursor:"pointer", fontFamily:"'DM Sans',sans-serif", borderBottom:tab===id?"2px solid #16a34a":"2px solid transparent"}}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <div style={{padding:16}}>
+        {/* Search */}
+        <div style={{background:"rgba(255,255,255,0.04)", border:"1px solid rgba(255,255,255,0.08)", borderRadius:12, padding:"10px 14px", display:"flex", gap:10, alignItems:"center", marginBottom:16}}>
+          <span style={{color:"#475569"}}>🔍</span>
+          <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search by name, city, service…" style={{flex:1, background:"none", border:"none", outline:"none", color:"#e2e8f0", fontSize:13, fontFamily:"'DM Sans',sans-serif"}}/>
+        </div>
+
+        {/* APPLICATIONS */}
+        {tab==="applications" && (
+          <div className="fade">
+            {pending.length > 0 && (
+              <>
+                <p style={{color:"#94a3b8", fontSize:12, fontWeight:700, letterSpacing:0.5, marginBottom:10}}>PENDING REVIEW ({pending.length})</p>
+                {pending.map(p=>(
+                  <div key={p.id} onClick={()=>setSelected(p)} style={{background:"#1e293b", borderRadius:16, padding:"14px 16px", marginBottom:10, cursor:"pointer", border:"1px solid rgba(255,255,255,0.06)", transition:"border-color .2s"}} onMouseEnter={e=>e.currentTarget.style.borderColor="rgba(22,163,74,0.3)"} onMouseLeave={e=>e.currentTarget.style.borderColor="rgba(255,255,255,0.06)"}>
+                    <div style={{display:"flex", justifyContent:"space-between", alignItems:"flex-start"}}>
+                      <div style={{flex:1}}>
+                        <div style={{display:"flex", gap:8, alignItems:"center", marginBottom:4}}>
+                          <p style={{color:"#e2e8f0", fontWeight:700, fontSize:14}}>{p.name}</p>
+                          {!p.docs&&<span style={{background:"rgba(239,68,68,0.12)", color:"#f87171", borderRadius:6, padding:"2px 8px", fontSize:10, fontWeight:700}}>⚠ Docs Missing</span>}
+                        </div>
+                        <p style={{color:"#64748b", fontSize:12}}>📍 {p.city} · {p.exp} yrs exp · {p.services.length} services</p>
+                        <p style={{color:"#64748b", fontSize:11, marginTop:2}}>Submitted: {p.submitted}</p>
+                      </div>
+                      <span style={{color:"#475569", fontSize:18}}>›</span>
+                    </div>
+                  </div>
+                ))}
+              </>
+            )}
+            {approved.length > 0 && (
+              <>
+                <p style={{color:"#94a3b8", fontSize:12, fontWeight:700, letterSpacing:0.5, marginBottom:10, marginTop:8}}>APPROVED ({approved.length})</p>
+                {approved.map(p=>(
+                  <div key={p.id} onClick={()=>setSelected(p)} style={{background:"rgba(22,163,74,0.06)", borderRadius:16, padding:"14px 16px", marginBottom:10, cursor:"pointer", border:"1px solid rgba(22,163,74,0.15)"}}>
+                    <div style={{display:"flex", justifyContent:"space-between"}}>
+                      <div>
+                        <p style={{color:"#e2e8f0", fontWeight:700, fontSize:14}}>{p.name}</p>
+                        <p style={{color:"#64748b", fontSize:12}}>📍 {p.city} · {p.services.join(", ")}</p>
+                      </div>
+                      <span style={{color:"#4ade80", fontWeight:700, fontSize:13}}>✓ Live</span>
+                    </div>
+                  </div>
+                ))}
+              </>
+            )}
+          </div>
+        )}
+
+        {/* PROFESSIONALS */}
+        {tab==="professionals" && (
+          <div className="fade">
+            <p style={{color:"#94a3b8", fontSize:12, fontWeight:700, letterSpacing:0.5, marginBottom:10}}>ALL PROFESSIONALS (1,240)</p>
+            {PROVIDERS.map((p,i)=>(
+              <div key={i} style={{background:"#1e293b", borderRadius:16, padding:"14px 16px", marginBottom:10, border:"1px solid rgba(255,255,255,0.06)"}}>
+                <div style={{display:"flex", alignItems:"center", gap:12}}>
+                  <div style={{width:44, height:44, borderRadius:999, background:"rgba(22,163,74,0.12)", border:"1px solid rgba(22,163,74,0.2)", display:"flex", alignItems:"center", justifyContent:"center", fontSize:24}}>{p.avatar}</div>
+                  <div style={{flex:1}}>
+                    <div style={{display:"flex", gap:8, alignItems:"center"}}>
+                      <p style={{color:"#e2e8f0", fontWeight:700, fontSize:14}}>{p.name}</p>
+                      <span style={{background:p.status==="online"?"rgba(22,163,74,0.12)":"rgba(251,191,36,0.12)", color:p.status==="online"?"#4ade80":"#fbbf24", borderRadius:6, padding:"2px 8px", fontSize:10, fontWeight:700}}>{p.status}</span>
+                    </div>
+                    <p style={{color:"#64748b", fontSize:11, marginTop:2}}>{p.title} · ★ {p.rating} · {p.jobs} jobs</p>
+                  </div>
+                  <div style={{textAlign:"right"}}>
+                    <p style={{color:"#4ade80", fontWeight:700, fontSize:12}}>Active</p>
+                    <p style={{color:"#475569", fontSize:10, marginTop:2}}>Bangalore</p>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* ANALYTICS */}
+        {tab==="analytics" && (
+          <div className="fade">
+            {[["📈","Total Bookings Today","1,847","+12% vs yesterday"],["💰","Platform Revenue Today","₹52,340","+8.4% vs yesterday"],["👤","Active Professionals","892","of 1,240 registered"],["⭐","Avg Service Rating","4.82","across all services"],["⏱","Avg Response Time","9.2 min","booking to pro arrival"],["🔄","Repeat Customer Rate","68%","booked 3+ times"]].map(([icon,label,value,sub])=>(
+              <div key={label} style={{background:"#1e293b", borderRadius:16, padding:"16px 18px", marginBottom:10, border:"1px solid rgba(255,255,255,0.06)", display:"flex", alignItems:"center", gap:14}}>
+                <div style={{width:44, height:44, borderRadius:14, background:"rgba(22,163,74,0.1)", border:"1px solid rgba(22,163,74,0.15)", display:"flex", alignItems:"center", justifyContent:"center", fontSize:20}}>{icon}</div>
+                <div style={{flex:1}}>
+                  <p style={{color:"#64748b", fontSize:12}}>{label}</p>
+                  <p style={{color:"#e2e8f0", fontWeight:800, fontSize:18, marginTop:2}}>{value}</p>
+                </div>
+                <p style={{color:"#4ade80", fontSize:11, fontWeight:600, textAlign:"right"}}>{sub}</p>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ── ROOT APP ──────────────────────────────────────────────────────────────────
+export default function ProPortal() {
+  const [screen, setScreen] = useState("landing");
+
+  if (screen === "enroll")  return <EnrollmentWizard onComplete={()=>setScreen("dashboard")}/>;
+  if (screen === "dashboard") return <ProDashboard onLogout={()=>setScreen("landing")}/>;
+  if (screen === "admin")   return <AdminPanel onBack={()=>setScreen("landing")}/>;
+
+  return (
+    <div style={{minHeight:"100vh", background:BG, fontFamily:"'DM Sans',sans-serif"}}>
+      <style>{`@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Playfair+Display:wght@600;700&display=swap'); *{box-sizing:border-box;margin:0;padding:0}`}</style>
+
+      {/* Hero */}
+      <div style={{background:GRAD, padding:"60px 24px 48px", textAlign:"center", position:"relative", overflow:"hidden"}}>
+        <div style={{position:"absolute", top:-60, right:-60, width:220, height:220, borderRadius:999, background:"rgba(255,255,255,0.07)"}}/>
+        <div style={{position:"absolute", bottom:-40, left:-40, width:160, height:160, borderRadius:999, background:"rgba(255,255,255,0.05)"}}/>
+        <div style={{width:72, height:72, borderRadius:999, background:"rgba(255,255,255,0.2)", border:"3px solid rgba(255,255,255,0.4)", display:"flex", alignItems:"center", justifyContent:"center", fontSize:36, margin:"0 auto 18px"}}>🏠</div>
+        <h1 style={{color:"#fff", fontSize:30, fontWeight:800, fontFamily:"'Playfair Display',serif", lineHeight:1.2, marginBottom:10}}>HomeHelp<br/>Professional Portal</h1>
+        <p style={{color:"rgba(255,255,255,0.8)", fontSize:15, lineHeight:1.7, maxWidth:360, margin:"0 auto 24px"}}>Join 1,200+ verified professionals earning ₹25,000–₹35,000/month by serving homes in your city.</p>
+        <div style={{display:"flex", gap:10, justifyContent:"center", flexWrap:"wrap", marginBottom:20}}>
+          {["₹25K–35K/month","Weekly payouts","Flexible hours","Insurance covered"].map(b=>(
+            <span key={b} style={{background:"rgba(255,255,255,0.15)", color:"#fff", borderRadius:999, padding:"6px 14px", fontSize:12, fontWeight:600}}>{b}</span>
+          ))}
+        </div>
+        <div style={{display:"flex", gap:12, justifyContent:"center", maxWidth:360, margin:"0 auto"}}>
+          <button onClick={()=>setScreen("enroll")} style={{flex:1, background:"#fff", border:"none", borderRadius:14, padding:"15px 0", fontSize:15, fontWeight:800, cursor:"pointer", color:G, fontFamily:"'DM Sans',sans-serif"}}>Join as a Pro →</button>
+          <button onClick={()=>setScreen("dashboard")} style={{flex:1, background:"rgba(255,255,255,0.15)", border:"2px solid rgba(255,255,255,0.4)", borderRadius:14, padding:"15px 0", fontSize:15, fontWeight:800, cursor:"pointer", color:"#fff", fontFamily:"'DM Sans',sans-serif"}}>Pro Login</button>
+        </div>
+      </div>
+
+      <div style={{maxWidth:560, margin:"0 auto", padding:"24px 20px"}}>
+        {/* How it works */}
+        <h2 style={{fontSize:22, fontWeight:800, color:TEXT, textAlign:"center", marginBottom:20, fontFamily:"'Playfair Display',serif"}}>How It Works</h2>
+        {[["📝","Register & Verify","Fill your profile, upload Aadhaar & PAN. We verify within 24 hours."],["🎓","Quick Training","2-hour online session to learn our service standards and app usage."],["📱","Go Live & Earn","Accept bookings from the Pro app. Get paid every Monday."],["⭐","Build Your Reputation","Great ratings unlock Elite status and priority bookings."]].map(([icon,title,desc],i)=>(
+          <div key={i} style={{display:"flex", gap:16, marginBottom:18}}>
+            <div style={{width:48, height:48, borderRadius:14, background:LIGHT, border:`1px solid rgba(22,163,74,0.15)`, display:"flex", alignItems:"center", justifyContent:"center", fontSize:22, flexShrink:0}}>{icon}</div>
+            <div>
+              <p style={{fontWeight:700, color:TEXT, fontSize:14}}>{title}</p>
+              <p style={{color:MUTED, fontSize:13, marginTop:3, lineHeight:1.6}}>{desc}</p>
+            </div>
+          </div>
+        ))}
+
+        {/* Earnings calculator */}
+        <div style={{background:CARD, borderRadius:20, boxShadow:"0 4px 20px rgba(0,0,0,0.07)", border:`1px solid ${BORDER}`, padding:20, marginBottom:20}}>
+          <h3 style={{fontWeight:800, color:TEXT, fontSize:16, marginBottom:14, fontFamily:"'Playfair Display',serif"}}>💰 Earnings Calculator</h3>
+          {[["4 jobs/day · 5 days/week","₹14,000–20,000"],["6 jobs/day · 5 days/week","₹21,000–28,000"],["6 jobs/day · 6 days/week","₹25,000–35,000"]].map(([s,e])=>(
+            <div key={s} style={{display:"flex", justifyContent:"space-between", alignItems:"center", padding:"10px 0", borderBottom:`1px solid ${BORDER}`}}>
+              <span style={{color:MUTED, fontSize:13}}>{s}</span>
+              <span style={{color:G, fontWeight:800, fontSize:14}}>{e}</span>
+            </div>
+          ))}
+          <p style={{color:MUTED, fontSize:11, marginTop:10}}>* Estimates based on current platform rates. Actual earnings may vary.</p>
+        </div>
+
+        {/* Benefits */}
+        <div style={{background:LIGHT, borderRadius:20, padding:20, marginBottom:20, border:`1px solid rgba(22,163,74,0.15)`}}>
+          <h3 style={{fontWeight:800, color:TEXT, fontSize:16, marginBottom:14, fontFamily:"'Playfair Display',serif"}}>Why HomeHelp?</h3>
+          {[["🛡","Insurance covered","Work protected up to ₹10,000 per job"],["📱","Easy app","Accept, track & chat — all in one app"],["💳","Weekly payouts","Get paid every Monday, no delays"],["🆘","SOS support","Field team reaches you in 5–7 min if needed"],["🎓","Free training","Online + offline training at no cost"],["📈","Career growth","Elite & Top Pro badges unlock higher pay"]].map(([icon,title,desc])=>(
+            <div key={title} style={{display:"flex", gap:12, marginBottom:12, alignItems:"flex-start"}}>
+              <span style={{fontSize:20}}>{icon}</span>
+              <div><p style={{fontWeight:700, color:TEXT, fontSize:13}}>{title}</p><p style={{color:MUTED, fontSize:12, marginTop:2}}>{desc}</p></div>
+            </div>
+          ))}
+        </div>
+
+        <button onClick={()=>setScreen("enroll")} style={{width:"100%", background:GRAD, border:"none", borderRadius:16, padding:"16px 0", fontSize:16, fontWeight:800, cursor:"pointer", color:"#fff", fontFamily:"'DM Sans',sans-serif", boxShadow:"0 8px 24px rgba(22,163,74,0.3)"}}>Start Your Application →</button>
+
+        {/* Admin access */}
+        <button onClick={()=>setScreen("admin")} style={{width:"100%", marginTop:12, background:"#0f172a", border:"none", borderRadius:16, padding:"14px 0", fontSize:14, fontWeight:700, cursor:"pointer", color:"#64748b", fontFamily:"'DM Sans',sans-serif"}}>⚙️ Admin Panel (Staff Only)</button>
+      </div>
+    </div>
+  );
+}
